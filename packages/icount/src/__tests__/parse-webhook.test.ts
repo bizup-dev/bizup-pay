@@ -12,6 +12,8 @@ describe('IcountProvider.parseWebhook', () => {
 
     expect(event.type).toBe('payment.completed')
     expect(event.transaction.provider).toBe('icount')
+    expect(event.transaction.id).toBe('invrec-1001')
+    expect(event.transaction.customer?.email).toBe('israel@example.com')
     expect(event.transaction.amount).toBe(79.90)
     expect(event.transaction.status).toBe('approved')
     expect(event.transaction.cardLastFour).toBe('0000')

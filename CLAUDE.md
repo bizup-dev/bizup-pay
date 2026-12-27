@@ -166,7 +166,7 @@ examples/checkout-demo/src/
 | `refund` | `POST /documents` (credit note) | `POST /Transactions/RefundByTransactionId` | `POST /doc/cancel` + `refund_cc` |
 | `parseWebhook` | Document payload | LowProfile webhook | IPN payload |
 | `documentUrl` | Download links endpoint | `DocumentUrl` in transaction info | `pdf_url` in doc info |
-| Auth | Bearer token (key:secret) | Per-request body params | SID (cached 19min) |
+| Auth | OAuth 2.0 client credentials → Bearer access token (1h, cached) | Per-request body params | SID (cached 19min) |
 
 ## Testing
 

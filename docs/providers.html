@@ -550,11 +550,11 @@ window.location.href = GROW_PAGE_URL</pre>
   <div class="info-grid">
     <div class="info-card">
       <h4>What you need</h4>
-      <p><code>apiKey</code> and <code>apiSecret</code> from <a href="https://www.greeninvoice.co.il/" target="_blank">Green Invoice dashboard</a> &rarr; Settings &rarr; API Keys</p>
+      <p><code>apiKey</code> and <code>apiSecret</code> from <a href="https://app.greeninvoice.co.il/settings/developers/api" target="_blank">morning</a> &rarr; Developer Tools &rarr; API. Keys issued for the old <code>/account/token</code> flow may need to be replaced.</p>
     </div>
     <div class="info-card">
       <h4>Auth method</h4>
-      <p>Bearer token: <code>Authorization: Bearer key:secret</code></p>
+      <p>OAuth 2.0 client credentials. The SDK exchanges your key pair for a 1-hour access token and renews it automatically.</p>
     </div>
     <div class="info-card">
       <h4>Sandbox</h4>

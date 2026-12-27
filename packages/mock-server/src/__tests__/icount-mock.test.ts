@@ -117,12 +117,11 @@ describe('IcountMockServer', () => {
 
       // Simulate an IPN payload the mock would send
       const ipnPayload = {
-        sale_uniqid: 'test-sale-id',
-        status: 'success',
+        cp: 1,
         confirmation_code: '1234567',
         sum: 150,
         currency_code: 'ILS',
-        client_name: 'Webhook User',
+        customer_name: 'Webhook User',
         doctype: parts[0],
         docnum: parseInt(parts[1], 10),
         cc_last4: '4580',

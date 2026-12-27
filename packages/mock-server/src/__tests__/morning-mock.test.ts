@@ -143,13 +143,33 @@ describe('MorningMockServer', () => {
       const docId = transactions[0].id
 
       // Fetch the document to use as a webhook payload (Morning sends the document as the webhook body)
-      const response = await fetch(`${mock.baseUrl}/documents/${docId}`)
-      const doc = await response.json()
+      const { raw: doc } = await provider.getTransaction(docId)
 
       const event = await provider.parseWebhook(doc)
       expect(event.type).toBe('payment.completed')
       expect(event.transaction.amount).toBe(150)
       expect(event.transaction.provider).toBe('morning')
+    })
+  })
+
+  describe('auth', () => {
+    it('rejects key:secret as a bearer token', async () => {
+      const response = await fetch(`${mock.baseUrl}/documents/any`, {
+        headers: { Authorization: 'Bearer test-key:test-secret' },
+      })
+      expect(response.status).toBe(401)
+    })
+
+    it('recovers when its access token is revoked', async () => {
+      const params = {
+        amount: 10,
+        description: 'Token test',
+        successUrl: 'http://localhost/success',
+        webhookUrl: 'http://localhost/webhook',
+      }
+      await provider.createSession(params)
+      mock.revokeTokens()
+      await expect(provider.createSession(params)).resolves.toMatchObject({ status: 'pending' })
     })
   })
 
@@ -212,8 +232,9 @@ describe('MorningMockServer', () => {
       const sessionId = session.pageUrl.split('/pay/')[1]
       const docId = failMock.completePayment(sessionId, { fail: true })
 
-      const tx = await failProvider.getTransaction(docId!)
-      expect(tx.status).toBe('declined')
+      // No document is created, so there is nothing to look up
+      expect(docId).toBeNull()
+      expect(failMock.getTransactions()[0].status).toBe('failed')
 
       await failMock.stop()
     })

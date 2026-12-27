@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { MorningProvider } from '../provider.js'
+import { withAuth } from './with-auth.js'
 import getDocumentResponse from '../__fixtures__/get-document-response.json'
 
 const defaultConfig = {
@@ -8,19 +9,15 @@ const defaultConfig = {
   baseUrl: 'https://sandbox.d.greeninvoice.co.il/api/v1',
 }
 
+// POST /documents returns a summary without amount or creationDate
 const creditNoteResponse = {
   id: 'cn-new-uuid-001',
-  description: 'Credit note for 0042',
+  number: 43,
   type: 330,
-  number: '0043',
-  documentDate: '2026-03-18',
-  creationDate: 1742313600,
-  status: 0,
+  signed: true,
   lang: 'he',
-  amount: 100,
-  currency: 'ILS',
-  vatType: 0,
-  linkedDocuments: ['d290f1ee-6c54-4b01-90e6-d701748f0851'],
+  client: { id: 'c7b3d8e0-5772-4b34-8f52-cc3b0a3b4e57' },
+  url: { origin: 'https://example.com/origin' },
 }
 
 describe('MorningProvider.refund', () => {
@@ -39,7 +36,7 @@ describe('MorningProvider.refund', () => {
         json: () => Promise.resolve(creditNoteResponse),
       })
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const refund = await provider.refund({
       transactionId: 'd290f1ee-6c54-4b01-90e6-d701748f0851',
@@ -58,6 +55,7 @@ describe('MorningProvider.refund', () => {
     const body = JSON.parse(postOptions.body)
     expect(body.type).toBe(330)
     expect(body.income[0].price).toBe(100)
+    expect(body.income[0].vatType).toBe(1) // VAT included
   })
 
   it('should return BizupRefund on full refund', async () => {
@@ -75,7 +73,7 @@ describe('MorningProvider.refund', () => {
         json: () => Promise.resolve(creditNoteResponse),
       })
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const refund = await provider.refund({
       transactionId: 'd290f1ee-6c54-4b01-90e6-d701748f0851',
@@ -85,11 +83,10 @@ describe('MorningProvider.refund', () => {
     expect(refund.transactionId).toBe('d290f1ee-6c54-4b01-90e6-d701748f0851')
     expect(refund.amount).toBe(100)
     expect(refund.status).toBe('completed')
-    expect(refund.createdAt).toBeInstanceOf(Date)
+    expect(refund.createdAt.getTime()).not.toBeNaN()
   })
 
   it('should support partial refund', async () => {
-    const partialCreditNote = { ...creditNoteResponse, amount: 50 }
     const httpClient = vi.fn().mockImplementation((_url: string, options: { method: string }) => {
       if (options.method === 'GET') {
         return Promise.resolve({
@@ -101,10 +98,10 @@ describe('MorningProvider.refund', () => {
       return Promise.resolve({
         ok: true,
         status: 200,
-        json: () => Promise.resolve(partialCreditNote),
+        json: () => Promise.resolve(creditNoteResponse),
       })
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const refund = await provider.refund({
       transactionId: 'd290f1ee-6c54-4b01-90e6-d701748f0851',

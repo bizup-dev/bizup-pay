@@ -42,7 +42,7 @@ describe('MorningProvider.parseWebhook', () => {
     const event = await provider.parseWebhook(webhookPayload)
 
     expect(event.transaction.morning?.documentType).toBe(320)
-    expect(event.transaction.morning?.documentNumber).toBe('0042')
+    expect(event.transaction.morning?.documentNumber).toBe('42')
   })
 
   it('should throw WEBHOOK_PARSE_ERROR for null body', async () => {

@@ -20,6 +20,7 @@ interface DebugLogEntry {
 const REDACT_KEYS = new Set([
   'apipassword', 'apisecret', 'apikey', 'password', 'pass',
   'accesstoken', 'authorization', 'sid', 'token', 'secret',
+  'client_id', 'client_secret',
 ])
 
 function redactSensitive(obj: unknown): unknown {

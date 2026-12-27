@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { MorningProvider } from '../provider.js'
+import { withAuth } from './with-auth.js'
 import type { CreateSessionParams } from '@bizup-pay/core'
 import createSessionResponse from '../__fixtures__/create-session-response.json'
 
@@ -43,7 +44,7 @@ const defaultParams: CreateSessionParams = {
 describe('MorningProvider.createSession', () => {
   it('should send correct request to Morning API', async () => {
     const httpClient = createMockHttpClient(createSessionResponse)
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     await provider.createSession(defaultParams)
 
@@ -55,7 +56,7 @@ describe('MorningProvider.createSession', () => {
     )
     expect(options.method).toBe('POST')
     expect(options.headers['Content-Type']).toBe('application/json')
-    expect(options.headers['Authorization']).toContain('Bearer')
+    expect(options.headers['Authorization']).toBe('Bearer test-access-token')
 
     const body = JSON.parse(options.body)
     expect(body.description).toBe('Order #1234')
@@ -74,11 +75,13 @@ describe('MorningProvider.createSession', () => {
     expect(body.client.taxId).toBe('0123456789')
     expect(body.client.city).toBe('Tel Aviv')
     expect(body.income[0].price).toBe(100)
+    expect(body.income[0].vatType).toBe(1) // VAT included
+    expect(body).not.toHaveProperty('pluginId')
   })
 
   it('should return a BizupPaymentSession with pageUrl', async () => {
     const httpClient = createMockHttpClient(createSessionResponse)
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const session = await provider.createSession(defaultParams)
 
@@ -94,9 +97,21 @@ describe('MorningProvider.createSession', () => {
     expect(session.metadata).toEqual({ orderId: 'order_456' })
   })
 
+  it('should send the configured pluginId', async () => {
+    const httpClient = createMockHttpClient(createSessionResponse, 201)
+    const provider = new MorningProvider(
+      { ...defaultConfig, pluginId: 'my-plugin' },
+      withAuth(httpClient),
+    )
+
+    await provider.createSession(defaultParams)
+
+    expect(JSON.parse(httpClient.mock.calls[0][1].body).pluginId).toBe('my-plugin')
+  })
+
   it('should support installments via maxPayments', async () => {
     const httpClient = createMockHttpClient(createSessionResponse)
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     await provider.createSession({
       ...defaultParams,
@@ -109,7 +124,7 @@ describe('MorningProvider.createSession', () => {
 
   it('should default currency to ILS and language to he', async () => {
     const httpClient = createMockHttpClient(createSessionResponse)
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     await provider.createSession({
       amount: 50,
@@ -125,7 +140,7 @@ describe('MorningProvider.createSession', () => {
 
   it('should throw PROVIDER_ERROR on non-zero errorCode', async () => {
     const httpClient = createMockHttpClient({ errorCode: 5, url: '' })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     await expect(provider.createSession(defaultParams)).rejects.toThrow(
       'Morning createSession failed',
@@ -134,7 +149,7 @@ describe('MorningProvider.createSession', () => {
 
   it('should throw NETWORK_ERROR on fetch failure', async () => {
     const httpClient = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'))
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     await expect(provider.createSession(defaultParams)).rejects.toThrow(
       'Network error',

@@ -88,19 +88,24 @@ export function fromGenerateSaleResponse(
   }
 }
 
-export function fromIcountDocument(doc: IcountDocument): BizupTransaction {
-  const status: TransactionStatus = doc.status === 'cancelled' ? 'refunded'
-    : doc.status === 'closed' ? 'approved'
-    : 'approved'
+export function fromIcountDocument(
+  doc: IcountDocument,
+  pdfLink?: string,
+): BizupTransaction {
+  const status: TransactionStatus =
+    isTrue(doc.is_cancelled) || isTrue(doc.is_cancellation) ? 'refunded' : 'approved'
 
   const paymentMethod: PaymentMethod = 'credit_card'
+  const currency = doc.currency_code ?? 'ILS'
+  const total =
+    currency === 'ILS'
+      ? doc.totalwithvat
+      : doc.totalwithvat_currency ?? doc.totalwithvat
 
   const customer: BizupCustomer | undefined = doc.client_name
     ? {
         name: doc.client_name,
-        email: doc.email,
-        phone: doc.phone,
-        taxId: doc.vat_id,
+        taxId: doc.client_idno ? String(doc.client_idno) : undefined,
       }
     : undefined
 
@@ -108,46 +113,69 @@ export function fromIcountDocument(doc: IcountDocument): BizupTransaction {
     id: `${doc.doctype}-${doc.docnum}`,
     providerTransactionId: String(doc.docnum),
     provider: 'icount',
-    amount: doc.total,
-    currency: doc.currency_code ?? 'ILS',
+    amount: Number(total ?? 0),
+    currency,
     status,
     paymentMethod,
-    cardLastFour: doc.cc_last4,
-    installments: doc.cc_num_of_payments ?? 1,
-    documentUrl: doc.pdf_url,
+    cardLastFour: toLastFour(doc.cc?.card_number),
+    installments: Number(doc.cc?.num_of_payments) || 1,
+    documentUrl: pdfLink,
     customer,
-    createdAt: doc.created ? new Date(doc.created) : new Date(),
+    createdAt: toDate(doc.timeissued ?? doc.dateissued),
     icount: {
       doctype: doc.doctype,
-      docnum: doc.docnum,
-      confirmationCode: doc.cc_confirmation,
+      docnum: Number(doc.docnum),
+      confirmationCode: doc.cc?.confirmation_code,
     },
     raw: doc,
   }
 }
 
+function isTrue(value?: boolean | number | string): boolean {
+  return value === true || Number(value) === 1
+}
+
+/** card_number is documented as an int, so leading zeros can be lost */
+function toLastFour(cardNumber?: number | string): string | undefined {
+  if (cardNumber === undefined || cardNumber === null || cardNumber === '') return undefined
+  return String(cardNumber).slice(-4).padStart(4, '0')
+}
+
+function toDate(value?: string | number): Date {
+  if (!value) return new Date()
+  const seconds = Number(value)
+  const date = new Date(Number.isNaN(seconds) ? value : seconds * 1000)
+  return Number.isNaN(date.getTime()) ? new Date() : date
+}
+
 export function fromIcountIpn(payload: IcountIpnPayload): BizupWebhookEvent {
   const isSuccess = payload.status === 'success' || !!payload.confirmation_code
+  const customerName = payload.customer_name ?? payload.client_name
+  const docId = payload.doctype && payload.docnum
+    ? `${payload.doctype}-${payload.docnum}`
+    : ''
 
   const transaction: BizupTransaction = {
-    id: payload.sale_uniqid ?? '',
+    // The document id is what getTransaction() and refund() accept
+    id: payload.sale_uniqid ?? docId,
     providerTransactionId: payload.docnum ? String(payload.docnum) : '',
     provider: 'icount',
-    amount: payload.sum ?? 0,
+    amount: Number(payload.sum ?? 0),
     currency: payload.currency_code ?? 'ILS',
     status: isSuccess ? 'approved' : 'declined',
     paymentMethod: 'credit_card',
     cardLastFour: payload.cc_last4,
-    installments: payload.num_of_payments ?? 1,
-    customer: payload.client_name ? {
-      name: payload.client_name,
-      email: payload.email,
-      phone: payload.phone,
+    installments: Number(payload.num_of_payments) || 1,
+    customer: customerName ? {
+      name: customerName,
+      email: payload.customer_email ?? payload.email,
+      phone: payload.customer_phone ?? payload.phone,
+      taxId: payload.customer_vat_id,
     } : undefined,
     createdAt: new Date(),
     icount: {
       doctype: payload.doctype,
-      docnum: payload.docnum,
+      docnum: payload.docnum ? Number(payload.docnum) : undefined,
       confirmationCode: payload.confirmation_code,
     },
     raw: payload,

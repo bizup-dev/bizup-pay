@@ -21,12 +21,28 @@ const MORNING_PAYMENT_TYPE_MAP: Record<number, PaymentMethod> = {
   1: 'bank_transfer',
   2: 'bank_transfer',
   3: 'credit_card',
-  4: 'credit_card',
+  4: 'bank_transfer',
   5: 'paypal',
-  10: 'bit',
-  11: 'apple_pay',
-  12: 'google_pay',
 }
+
+const MORNING_PAYMENT_APP = 10
+const MORNING_APP_TYPE_MAP: Record<number, PaymentMethod> = {
+  1: 'bit',
+  5: 'google_pay',
+  6: 'apple_pay',
+}
+
+const MORNING_CARD_CODE_MAP: Record<number, CardBrand> = {
+  1: 'isracard',
+  2: 'visa',
+  3: 'mastercard',
+  4: 'amex',
+  5: 'diners',
+}
+
+// Income row VAT types
+const VAT_INCLUDED = 1
+const VAT_EXEMPT = 2
 
 const MORNING_CARD_BRAND_MAP: Record<string, CardBrand> = {
   visa: 'visa',
@@ -40,7 +56,7 @@ const MORNING_CARD_BRAND_MAP: Record<string, CardBrand> = {
 
 export function toMorningPaymentFormRequest(
   params: CreateSessionParams,
-  pluginId: string,
+  pluginId?: string,
 ): MorningPaymentFormRequest {
   const request: MorningPaymentFormRequest = {
     description: params.description,
@@ -67,7 +83,8 @@ export function toMorningPaymentFormRequest(
         quantity: 1,
         price: params.amount,
         currency: params.currency ?? 'ILS',
-        vatType: 0,
+        // `amount` is what the customer pays, so the row price already includes VAT
+        vatType: VAT_INCLUDED,
       },
     ],
     successUrl: params.successUrl,
@@ -110,13 +127,8 @@ export function fromMorningDocument(
   downloadLinks?: MorningDownloadLinks,
 ): BizupTransaction {
   const payment = doc.payment?.[0]
-  const paymentMethod = payment
-    ? MORNING_PAYMENT_TYPE_MAP[payment.type] ?? 'credit_card'
-    : 'credit_card'
-
-  const cardBrand = payment?.cardType
-    ? MORNING_CARD_BRAND_MAP[payment.cardType.toLowerCase()]
-    : undefined
+  const paymentMethod = resolvePaymentMethod(payment)
+  const cardBrand = resolveCardBrand(payment?.cardType)
 
   const status = resolveTransactionStatus(doc)
 
@@ -150,22 +162,48 @@ export function fromMorningDocument(
     installments: payment?.numPayments ?? 1,
     documentUrl: downloadLinks?.origin ?? downloadLinks?.he,
     customer,
-    createdAt: new Date(doc.creationDate * 1000),
+    createdAt: toDate(doc.creationDate),
     morning: {
       documentId: doc.id,
       documentType: doc.type,
-      documentNumber: doc.number,
+      documentNumber: String(doc.number),
       vatType: doc.vatType,
-      linkedDocuments: doc.linkedDocuments ?? [],
+      linkedDocuments: (doc.linkedDocuments ?? []).map((linked) =>
+        typeof linked === 'string' ? linked : linked.id,
+      ),
     },
     raw: doc,
   }
 }
 
 function resolveTransactionStatus(doc: MorningDocument): TransactionStatus {
-  if (doc.type === 330) return 'refunded'
-  if (doc.status === 0) return 'approved'
-  return 'declined'
+  // 330 = credit note; status 3 = cancelling document, 4 = cancelled
+  if (doc.type === 330 || doc.status === 3 || doc.status === 4) return 'refunded'
+  // Morning only issues the document once the payment succeeds. Open (0) and
+  // closed (1, 2) describe its bookkeeping state, not whether the charge went through.
+  return 'approved'
+}
+
+function resolvePaymentMethod(
+  payment?: { type: number; appType?: number },
+): PaymentMethod {
+  if (!payment) return 'credit_card'
+  if (payment.type === MORNING_PAYMENT_APP) {
+    return MORNING_APP_TYPE_MAP[payment.appType ?? 1] ?? 'bit'
+  }
+  return MORNING_PAYMENT_TYPE_MAP[payment.type] ?? 'credit_card'
+}
+
+function resolveCardBrand(cardType?: number | string): CardBrand | undefined {
+  if (cardType === undefined || cardType === null) return undefined
+  return (
+    MORNING_CARD_CODE_MAP[Number(cardType)] ??
+    MORNING_CARD_BRAND_MAP[String(cardType).toLowerCase()]
+  )
+}
+
+export function toDate(unixSeconds?: number): Date {
+  return unixSeconds ? new Date(unixSeconds * 1000) : new Date()
 }
 
 export function fromMorningWebhook(doc: MorningDocument): BizupWebhookEvent {
@@ -177,7 +215,7 @@ export function fromMorningWebhook(doc: MorningDocument): BizupWebhookEvent {
         ? 'payment.completed'
         : 'payment.failed',
     transaction,
-    timestamp: new Date(doc.creationDate * 1000),
+    timestamp: toDate(doc.creationDate),
   }
 }
 
@@ -218,7 +256,8 @@ export function toMorningRefundRequest(
         quantity: 1,
         price: refundAmount,
         currency: doc.currency,
-        vatType: doc.vatType,
+        // refundAmount is VAT-inclusive, unless the whole document is VAT-exempt (1)
+        vatType: doc.vatType === 1 ? VAT_EXEMPT : VAT_INCLUDED,
       },
     ],
   }

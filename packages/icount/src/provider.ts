@@ -12,7 +12,7 @@ import type {
   IcountConfig,
   IcountAuthResponse,
   IcountGenerateSaleResponse,
-  IcountDocSearchResponse,
+  IcountDocInfoResponse,
   IcountCancelResponse,
   IcountIpnPayload,
 } from './types.js'
@@ -176,12 +176,12 @@ export class IcountProvider implements BizupProvider {
       docnum = parseInt(id, 10)
     }
 
-    const response = await this.request<{ status: boolean; doc?: Record<string, unknown> }>(
+    const response = await this.request<IcountDocInfoResponse>(
       '/doc/info',
-      { doctype, docnum, get_pdf_url: true },
+      { doctype, docnum, get_pdf_link: true },
     )
 
-    if (!response.doc) {
+    if (!response.doc_info) {
       throw new BizupPayError(
         `Document ${id} not found`,
         'TRANSACTION_NOT_FOUND',
@@ -190,7 +190,7 @@ export class IcountProvider implements BizupProvider {
       )
     }
 
-    return fromIcountDocument(response.doc as unknown as import('./types.js').IcountDocument)
+    return fromIcountDocument(response.doc_info, response.pdf_link)
   }
 
   async refund(params: RefundParams): Promise<BizupRefund> {
@@ -205,6 +205,17 @@ export class IcountProvider implements BizupProvider {
       docnum = parseInt(params.transactionId, 10)
     }
 
+    // doc/cancel always refunds the whole transaction, so refuse a partial refund
+    // instead of returning more money than was asked for
+    const original = await this.getTransaction(params.transactionId)
+    if (params.amount !== undefined && params.amount !== original.amount) {
+      throw new BizupPayError(
+        `iCount only supports full refunds (requested ${params.amount}, transaction total is ${original.amount})`,
+        'UNSUPPORTED_OPERATION',
+        'icount',
+      )
+    }
+
     const response = await this.request<IcountCancelResponse>(
       '/doc/cancel',
       {
@@ -216,9 +227,11 @@ export class IcountProvider implements BizupProvider {
     )
 
     return {
-      id: response.refund_docnum ? `${response.refund_doctype}-${response.refund_docnum}` : '',
+      id: response.cancellation_docnum
+        ? `${response.cancellation_doctype}-${response.cancellation_docnum}`
+        : '',
       transactionId: params.transactionId,
-      amount: params.amount ?? 0,
+      amount: original.amount,
       status: 'completed',
       createdAt: new Date(),
     }

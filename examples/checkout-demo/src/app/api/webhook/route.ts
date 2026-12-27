@@ -34,7 +34,7 @@ const mockConfigs: Record<string, Record<string, unknown>> = {
 
 function detectProvider(body: Record<string, unknown>): ProviderKey | null {
   if (body.LowProfileId || body.TranzactionId !== undefined) return 'cardcom'
-  if (body.sale_sid || body.sale_uniqid) return 'icount'
+  if (body.cp !== undefined && body.docnum !== undefined) return 'icount'
   if (body.transactionId && body.transactionToken && body.asmachta !== undefined) return 'grow'
   if (body.id && body.type !== undefined) return 'morning'
   return null

@@ -27,29 +27,28 @@ interface PendingSession {
 interface StoredDocument {
   doctype: string
   docnum: number
-  client_id?: number
+  dateissued: string
+  timeissued: string
   client_name?: string
-  email?: string
-  phone?: string
-  vat_id?: string
+  client_idno?: string
   currency_id: number
   currency_code: string
-  total: number
-  total_vat: number
-  issue_date: string
-  created: string
-  status: string
-  cc_confirmation?: string
-  cc_last4?: string
-  cc_type?: string
-  cc_num_of_payments: number
+  totalwithvat: number
+  totalwithvat_currency: number
+  status: number
+  is_cancelled: boolean
   items: Array<{
     description: string
     unitprice: number
     quantity: number
-    total: number
   }>
-  pdf_url: string
+  cc: {
+    sum: number
+    num_of_payments: number
+    card_number: string
+    card_type: string
+    confirmation_code?: string
+  }
 }
 
 export class IcountMockServer implements MockProviderServer {
@@ -124,28 +123,28 @@ export class IcountMockServer implements MockProviderServer {
     const doc: StoredDocument = {
       doctype,
       docnum,
+      dateissued: now.toISOString().split('T')[0],
+      timeissued: now.toISOString(),
       client_name: session.customer?.name,
-      email: session.customer?.email,
-      phone: session.customer?.phone,
-      vat_id: session.customer?.taxId,
+      client_idno: session.customer?.taxId,
       currency_id: session.currency === 'USD' ? 2 : 1,
       currency_code: session.currency,
-      total: session.amount,
-      total_vat: +(session.amount / 1.17 * 0.17).toFixed(2),
-      issue_date: now.toISOString().split('T')[0],
-      created: now.toISOString(),
-      status: fail ? 'cancelled' : 'closed',
-      cc_confirmation: fail ? undefined : String(Math.floor(Math.random() * 9000000) + 1000000),
-      cc_last4: cardNum.slice(-4),
-      cc_type: cardType,
-      cc_num_of_payments: 1,
+      totalwithvat: session.amount,
+      totalwithvat_currency: session.amount,
+      status: 1,
+      is_cancelled: fail,
       items: [{
         description: session.description,
         unitprice: session.amount,
         quantity: 1,
-        total: session.amount,
       }],
-      pdf_url: `http://localhost:${this.port}/mock-pdf/${doctype}-${docnum}.pdf`,
+      cc: {
+        sum: session.amount,
+        num_of_payments: 1,
+        card_number: cardNum.slice(-4),
+        card_type: cardType,
+        confirmation_code: fail ? undefined : String(Math.floor(Math.random() * 9000000) + 1000000),
+      },
     }
 
     this.documents.set(docId, doc)
@@ -306,8 +305,13 @@ export class IcountMockServer implements MockProviderServer {
 
     this.json(res, 200, {
       status: true,
-      reason: '',
-      doc,
+      reason: 'OK',
+      doctype,
+      docnum,
+      doc_info: doc,
+      ...(body.get_pdf_link
+        ? { pdf_link: `http://localhost:${this.port}/mock-pdf/${docId}.pdf` }
+        : {}),
     })
   }
 
@@ -322,7 +326,7 @@ export class IcountMockServer implements MockProviderServer {
       return this.json(res, 200, { status: false, reason: 'Document not found' })
     }
 
-    doc.status = 'cancelled'
+    doc.is_cancelled = true
 
     // Update mock transaction status
     const mockTx = this.mockTransactions.get(docId)
@@ -334,8 +338,8 @@ export class IcountMockServer implements MockProviderServer {
     this.json(res, 200, {
       status: true,
       reason: '',
-      refund_doctype: refundDoctype,
-      refund_docnum: refundDocnum,
+      cancellation_doctype: refundDoctype,
+      cancellation_docnum: refundDocnum,
     })
   }
 
@@ -421,21 +425,21 @@ export class IcountMockServer implements MockProviderServer {
       const doc = this.documents.get(docId)
       if (doc) {
         const ipnPayload = {
-          sale_sid: session.saleSid,
-          sale_uniqid: session.saleUniqid,
-          paypage_id: session.paypageId,
-          status: fail ? 'failed' : 'success',
-          confirmation_code: doc.cc_confirmation,
+          cp: session.paypageId,
+          // The real IPN is only sent for successful payments and has no status field.
+          // The mock also reports failures, so that apps can exercise that path.
+          ...(fail ? { status: 'failed' } : {}),
+          confirmation_code: doc.cc.confirmation_code,
           sum: session.amount,
           currency_code: session.currency,
-          client_name: session.customer?.name,
-          email: session.customer?.email,
-          phone: session.customer?.phone,
+          customer_name: session.customer?.name,
+          customer_email: session.customer?.email,
+          customer_phone: session.customer?.phone,
           doctype: doc.doctype,
           docnum: doc.docnum,
-          cc_last4: doc.cc_last4,
-          cc_type: doc.cc_type,
-          num_of_payments: doc.cc_num_of_payments,
+          cc_last4: doc.cc.card_number,
+          cc_type: doc.cc.card_type,
+          num_of_payments: doc.cc.num_of_payments,
         }
         fetch(session.ipnUrl, {
           method: 'POST',

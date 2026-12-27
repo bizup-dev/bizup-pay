@@ -1,33 +1,43 @@
 {
   "status": true,
   "reason": "OK",
-  "doc": {
+  "doctype": "invrec",
+  "docnum": 1001,
+  "doc_info": {
     "doctype": "invrec",
     "docnum": 1001,
+    "dateissued": "2026-03-19",
+    "timeissued": "2026-03-19T12:00:00",
     "client_id": 42,
+    "client_idno": "012345678",
     "client_name": "Israel Israeli",
-    "email": "israel@example.com",
-    "phone": "054-1234567",
-    "vat_id": "012345678",
-    "currency_id": 1,
+    "currency_id": 5,
     "currency_code": "ILS",
-    "total": 79.90,
-    "total_vat": 11.75,
-    "issue_date": "2026-03-19",
-    "created": "2026-03-19T12:00:00",
-    "status": "closed",
-    "cc_confirmation": "0077456",
-    "cc_last4": "0000",
-    "cc_type": "visa",
-    "cc_num_of_payments": 1,
+    "rate": 1,
+    "totalsum": 67.71,
+    "afterdiscount": 67.71,
+    "totalwithvat": 79.9,
+    "paid": 79.9,
+    "status": 1,
+    "is_cancelled": false,
+    "is_cancellation": false,
     "items": [
       {
         "description": "T-Shirt",
-        "unitprice": 79.90,
-        "quantity": 1,
-        "total": 79.90
+        "unitprice": 67.71,
+        "quantity": 1
       }
     ],
-    "pdf_url": "https://app.icount.co.il/doc/pdf/abc123"
-  }
+    "cc": {
+      "sum": 79.9,
+      "date": "2026-03-19",
+      "num_of_payments": 1,
+      "first_payment": 79.9,
+      "card_number": 77,
+      "card_type": "VISA",
+      "holder_name": "Israel Israeli",
+      "confirmation_code": "0077456"
+    }
+  },
+  "pdf_link": "https://app.icount.co.il/doc/pdf/abc123"
 }

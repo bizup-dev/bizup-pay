@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { MorningProvider } from '../provider.js'
+import { withAuth } from './with-auth.js'
 import getDocumentResponse from '../__fixtures__/get-document-response.json'
 import downloadLinksResponse from '../__fixtures__/download-links-response.json'
 
@@ -35,7 +36,7 @@ describe('MorningProvider.getTransaction', () => {
       [`/documents/${docId}/download/links`]: downloadLinksResponse,
       [`/documents/${docId}`]: getDocumentResponse,
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 
@@ -48,7 +49,7 @@ describe('MorningProvider.getTransaction', () => {
       [`/documents/${docId}/download/links`]: downloadLinksResponse,
       [`/documents/${docId}`]: getDocumentResponse,
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 
@@ -70,7 +71,7 @@ describe('MorningProvider.getTransaction', () => {
       [`/documents/${docId}/download/links`]: downloadLinksResponse,
       [`/documents/${docId}`]: getDocumentResponse,
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 
@@ -83,7 +84,7 @@ describe('MorningProvider.getTransaction', () => {
       [`/documents/${docId}/download/links`]: downloadLinksResponse,
       [`/documents/${docId}`]: getDocumentResponse,
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 
@@ -101,14 +102,14 @@ describe('MorningProvider.getTransaction', () => {
       [`/documents/${docId}/download/links`]: downloadLinksResponse,
       [`/documents/${docId}`]: getDocumentResponse,
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 
     expect(tx.morning).toBeDefined()
     expect(tx.morning?.documentId).toBe(docId)
     expect(tx.morning?.documentType).toBe(320)
-    expect(tx.morning?.documentNumber).toBe('0042')
+    expect(tx.morning?.documentNumber).toBe('42')
     expect(tx.morning?.vatType).toBe(0)
     expect(tx.morning?.linkedDocuments).toEqual([])
   })
@@ -119,7 +120,7 @@ describe('MorningProvider.getTransaction', () => {
       [`/documents/${docId}/download/links`]: downloadLinksResponse,
       [`/documents/${docId}`]: getDocumentResponse,
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 
@@ -138,7 +139,7 @@ describe('MorningProvider.getTransaction', () => {
         json: () => Promise.resolve(getDocumentResponse),
       })
     })
-    const provider = new MorningProvider(defaultConfig, httpClient)
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
 
     const tx = await provider.getTransaction(docId)
 

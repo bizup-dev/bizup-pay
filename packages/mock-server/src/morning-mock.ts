@@ -16,6 +16,8 @@ interface PendingSession {
   createdAt: Date
 }
 
+const CARD_CODES: Record<string, number> = { isracard: 1, visa: 2, mastercard: 3, amex: 4, diners: 5 }
+
 export class MorningMockServer implements MockProviderServer {
   readonly name = 'morning'
   readonly port: number
@@ -25,6 +27,7 @@ export class MorningMockServer implements MockProviderServer {
   private sessions = new Map<string, PendingSession>()
   private transactions = new Map<string, MockTransaction>()
   private documents = new Map<string, MorningDocumentData>()
+  private accessTokens = new Set<string>()
   private documentCounter = 1
   private readonly autoComplete: boolean
   private readonly latencyMs: number
@@ -76,16 +79,36 @@ export class MorningMockServer implements MockProviderServer {
 
     const docId = randomUUID()
     const now = new Date()
-    const fail = options?.fail ?? false
+    const cardNum = options?.cardNum ?? '4580'
+    const cardType = options?.cardType ?? 'visa'
+
+    const tx: MockTransaction = {
+      id: docId,
+      sessionId,
+      amount: session.amount,
+      currency: session.currency,
+      description: session.description,
+      status: options?.fail ? 'failed' : 'completed',
+      customer: session.customer,
+      cardNum,
+      cardType,
+      createdAt: now,
+      completedAt: now,
+      metadata: session.custom ? JSON.parse(session.custom) : undefined,
+    }
+    this.transactions.set(docId, tx)
+
+    // Like the real API: a failed payment creates no document and sends no notification
+    if (options?.fail) return null
 
     const doc: MorningDocumentData = {
       id: docId,
       description: session.description,
       type: 320,
-      number: String(this.documentCounter++).padStart(4, '0'),
+      number: this.documentCounter++,
       documentDate: now.toISOString().split('T')[0],
       creationDate: Math.floor(now.getTime() / 1000),
-      status: fail ? 1 : 0,
+      status: 1,
       lang: 'he',
       amount: session.amount,
       currency: session.currency,
@@ -100,8 +123,8 @@ export class MorningMockServer implements MockProviderServer {
           type: 3,
           date: now.toISOString().split('T')[0],
           dealType: 1,
-          cardNum: options?.cardNum ?? '4580',
-          cardType: options?.cardType ?? 'visa',
+          cardNum,
+          cardType: CARD_CODES[cardType] ?? 0,
           numPayments: 1,
           firstPayment: session.amount,
           price: session.amount,
@@ -122,22 +145,6 @@ export class MorningMockServer implements MockProviderServer {
 
     this.documents.set(docId, doc)
 
-    const tx: MockTransaction = {
-      id: docId,
-      sessionId,
-      amount: session.amount,
-      currency: session.currency,
-      description: session.description,
-      status: fail ? 'failed' : 'completed',
-      customer: session.customer,
-      cardNum: options?.cardNum ?? '4580',
-      cardType: options?.cardType ?? 'visa',
-      createdAt: now,
-      completedAt: now,
-      metadata: session.custom ? JSON.parse(session.custom) : undefined,
-    }
-    this.transactions.set(docId, tx)
-
     return docId
   }
 
@@ -150,6 +157,15 @@ export class MorningMockServer implements MockProviderServer {
     const path = url.pathname.replace('/api/v1', '')
 
     try {
+      // POST /idp/v1/oauth/token
+      if (req.method === 'POST' && path === '/idp/v1/oauth/token') {
+        return this.handleToken(req, res)
+      }
+
+      if (url.pathname.startsWith('/api/v1/') && !this.isAuthorized(req)) {
+        return this.json(res, 401, { errorCode: 401, errorMessage: 'Unauthorized' })
+      }
+
       // POST /payments/form
       if (req.method === 'POST' && path === '/payments/form') {
         return this.handleCreateSession(req, res)
@@ -190,6 +206,34 @@ export class MorningMockServer implements MockProviderServer {
     }
   }
 
+  private async handleToken(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    if (body.grant_type !== 'client_credentials') {
+      return this.json(res, 400, { error: 'unsupported_grant_type' })
+    }
+    if (!body.client_id || !body.client_secret) {
+      return this.json(res, 401, { error: 'invalid_client', error_description: 'Invalid client credentials' })
+    }
+
+    const accessToken = `mock-token-${randomUUID()}`
+    this.accessTokens.add(accessToken)
+    this.json(res, 200, {
+      accessToken,
+      tokenType: 'Bearer',
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    })
+  }
+
+  private isAuthorized(req: IncomingMessage): boolean {
+    const token = req.headers.authorization?.replace(/^Bearer /, '')
+    return !!token && this.accessTokens.has(token)
+  }
+
+  /** Invalidate every issued access token */
+  revokeTokens(): void {
+    this.accessTokens.clear()
+  }
+
   private async handleCreateSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req)
 
@@ -222,7 +266,8 @@ export class MorningMockServer implements MockProviderServer {
       this.completePayment(sessionId)
     }
 
-    this.json(res, 200, {
+    this.json(res, 201, {
+      success: true,
       errorCode: 0,
       url: `http://localhost:${this.port}/pay/${sessionId}`,
     })
@@ -258,7 +303,7 @@ export class MorningMockServer implements MockProviderServer {
       id: docId,
       description: body.description ?? '',
       type: body.type ?? 320,
-      number: String(this.documentCounter++).padStart(4, '0'),
+      number: this.documentCounter++,
       documentDate: now.toISOString().split('T')[0],
       creationDate: Math.floor(now.getTime() / 1000),
       status: 0,
@@ -290,7 +335,16 @@ export class MorningMockServer implements MockProviderServer {
       }
     }
 
-    this.json(res, 200, doc)
+    // The real API answers with a summary, not the full document
+    this.json(res, 201, {
+      id: doc.id,
+      number: doc.number,
+      type: doc.type,
+      signed: true,
+      lang: doc.lang,
+      client: { id: doc.client?.id },
+      url: { origin: `http://localhost:${this.port}/documents/${docId}/download/origin` },
+    })
   }
 
   private handlePaymentPage(sessionId: string, res: ServerResponse): void {
@@ -399,7 +453,7 @@ interface MorningDocumentData {
   id: string
   description: string
   type: number
-  number: string
+  number: number
   documentDate: string
   creationDate: number
   status: number
@@ -410,7 +464,7 @@ interface MorningDocumentData {
   amountDueVat?: number
   vat?: number
   amountLocal?: number
-  linkedDocuments: string[]
+  linkedDocuments: Array<{ id: string }>
   income?: Array<{
     catalogNum?: string
     description: string
@@ -424,7 +478,7 @@ interface MorningDocumentData {
     date?: string
     dealType?: number
     cardNum?: string
-    cardType?: string
+    cardType?: number
     numPayments?: number
     firstPayment?: number
     price: number

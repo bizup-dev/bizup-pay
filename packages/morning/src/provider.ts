@@ -8,13 +8,21 @@ import type {
   BizupWebhookEvent,
 } from '@bizup-pay/core'
 import { BizupPayError } from '@bizup-pay/core'
-import type { MorningConfig, MorningDocument, MorningDownloadLinks, MorningPaymentFormResponse } from './types.js'
+import type {
+  MorningConfig,
+  MorningCreateDocumentResponse,
+  MorningDocument,
+  MorningDownloadLinks,
+  MorningPaymentFormResponse,
+  MorningTokenResponse,
+} from './types.js'
 import {
   toMorningPaymentFormRequest,
   fromMorningPaymentFormResponse,
   fromMorningDocument,
   fromMorningWebhook,
   toMorningRefundRequest,
+  toDate,
 } from './mapper.js'
 
 export type HttpClient = (
@@ -26,13 +34,32 @@ export type HttpClient = (
   },
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>
 
+const TOKEN_PATH = '/idp/v1/oauth/token'
+const TOKEN_EXPIRY_BUFFER_MS = 60_000
+
+const AUTH_ORIGINS: Record<string, string> = {
+  'api.greeninvoice.co.il': 'https://api.morning.co',
+  'sandbox.d.greeninvoice.co.il': 'https://api.sandbox.morning.dev',
+}
+
+function resolveAuthUrl(baseUrl: string): string {
+  const { hostname, origin } = new URL(baseUrl)
+  return `${AUTH_ORIGINS[hostname] ?? origin}${TOKEN_PATH}`
+}
+
 export class MorningProvider implements BizupProvider {
   readonly name = 'morning' as const
 
   private readonly baseUrl: string
+  private readonly authUrl: string
+  private readonly pluginId?: string
   private readonly apiKey: string
   private readonly apiSecret: string
   private readonly httpClient: HttpClient
+
+  private accessToken: string | null = null
+  private tokenExpiresAt = 0
+  private pendingToken: Promise<string> | null = null
 
   constructor(config: MorningConfig, httpClient?: HttpClient) {
     if (!config.apiKey || !config.apiSecret) {
@@ -46,25 +73,55 @@ export class MorningProvider implements BizupProvider {
     this.apiKey = config.apiKey
     this.apiSecret = config.apiSecret
     this.baseUrl = config.baseUrl ?? 'https://api.greeninvoice.co.il/api/v1'
+    this.authUrl = config.authUrl ?? resolveAuthUrl(this.baseUrl)
+    this.pluginId = config.pluginId
     this.httpClient = httpClient ?? (globalThis.fetch as unknown as HttpClient)
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<T> {
-    const url = `${this.baseUrl}${path}`
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${this.apiKey}:${this.apiSecret}`,
+  private async getAccessToken(): Promise<string> {
+    if (this.accessToken && Date.now() < this.tokenExpiresAt - TOKEN_EXPIRY_BUFFER_MS) {
+      return this.accessToken
+    }
+    // Share one token request between concurrent calls
+    this.pendingToken ??= this.fetchAccessToken().finally(() => {
+      this.pendingToken = null
+    })
+    return this.pendingToken
+  }
+
+  private async fetchAccessToken(): Promise<string> {
+    const response = await this.send(this.authUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        grant_type: 'client_credentials',
+        client_id: this.apiKey,
+        client_secret: this.apiSecret,
+      }),
+    })
+
+    const data = (await response.json().catch(() => ({}))) as Partial<MorningTokenResponse> & {
+      error?: string
+      error_description?: string
+    }
+    if (!response.ok || !data.accessToken) {
+      const reason = data.error_description ?? data.error ?? 'no access token returned'
+      throw new BizupPayError(
+        `Morning auth failed (${response.status}): ${reason}`,
+        response.status === 400 || response.status === 401 ? 'INVALID_CONFIG' : 'PROVIDER_ERROR',
+        'morning',
+        // Never attach a successful token response, it may hold credentials
+        { error: data.error, error_description: data.error_description },
+      )
     }
 
-    const response = await this.httpClient(url, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-    }).catch((error) => {
+    this.accessToken = data.accessToken
+    this.tokenExpiresAt = (data.expiresAt ?? 0) * 1000
+    return data.accessToken
+  }
+
+  private send(url: string, options: Parameters<HttpClient>[1]): ReturnType<HttpClient> {
+    return this.httpClient(url, options).catch((error) => {
       throw new BizupPayError(
         `Network error calling Morning API: ${error}`,
         'NETWORK_ERROR',
@@ -72,6 +129,31 @@ export class MorningProvider implements BizupProvider {
         error,
       )
     })
+  }
+
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    const sendWithToken = (token: string) =>
+      this.send(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+
+    const token = await this.getAccessToken()
+    let response = await sendWithToken(token)
+
+    // The token was rejected before its expiry (e.g. revoked): get a new one and retry once
+    if (response.status === 401) {
+      if (this.accessToken === token) this.accessToken = null
+      response = await sendWithToken(await this.getAccessToken())
+    }
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({}))
@@ -87,8 +169,7 @@ export class MorningProvider implements BizupProvider {
   }
 
   async createSession(params: CreateSessionParams): Promise<BizupPaymentSession> {
-    const pluginId = '7944827a-c664-11e4-8231-080027271115'
-    const requestBody = toMorningPaymentFormRequest(params, pluginId)
+    const requestBody = toMorningPaymentFormRequest(params, this.pluginId)
     const response = await this.request<MorningPaymentFormResponse>(
       'POST',
       '/payments/form',
@@ -97,7 +178,9 @@ export class MorningProvider implements BizupProvider {
 
     if (response.errorCode !== 0) {
       throw new BizupPayError(
-        `Morning createSession failed with errorCode ${response.errorCode}`,
+        `Morning createSession failed with errorCode ${response.errorCode}${
+          response.errorDescription ? `: ${response.errorDescription}` : ''
+        }`,
         'PROVIDER_ERROR',
         'morning',
         response,
@@ -126,7 +209,7 @@ export class MorningProvider implements BizupProvider {
     )
 
     const refundBody = toMorningRefundRequest(doc, params.amount)
-    const creditNote = await this.request<MorningDocument>(
+    const creditNote = await this.request<MorningCreateDocumentResponse>(
       'POST',
       '/documents',
       refundBody,
@@ -137,7 +220,7 @@ export class MorningProvider implements BizupProvider {
       transactionId: params.transactionId,
       amount: params.amount ?? doc.amount,
       status: 'completed',
-      createdAt: new Date(creditNote.creationDate * 1000),
+      createdAt: toDate(creditNote.creationDate),
     }
   }
 

@@ -28,7 +28,7 @@ describe('IcountProvider.getTransaction', () => {
     expect(tx.provider).toBe('icount')
     expect(tx.amount).toBe(79.90)
     expect(tx.status).toBe('approved')
-    expect(tx.cardLastFour).toBe('0000')
+    expect(tx.cardLastFour).toBe('0077') // sent as the int 77
     expect(tx.customer?.name).toBe('Israel Israeli')
     expect(tx.documentUrl).toContain('pdf')
     expect(tx.icount?.doctype).toBe('invrec')
@@ -51,6 +51,21 @@ describe('IcountProvider.getTransaction', () => {
     const body = JSON.parse(http.mock.calls[1][1].body)
     expect(body.doctype).toBe('invrec')
     expect(body.docnum).toBe(1001)
+    expect(body.get_pdf_link).toBe(true)
+  })
+
+  it('maps a cancelled document to refunded', async () => {
+    const http = mockHttp([
+      { ok: true, status: 200, data: authResponse },
+      {
+        ok: true,
+        status: 200,
+        data: { ...docInfoResponse, doc_info: { ...docInfoResponse.doc_info, is_cancelled: true } },
+      },
+    ])
+    const provider = new IcountProvider({ cid: 'test', accessToken: 'tok', paypageId: 2 }, http)
+
+    expect((await provider.getTransaction('invrec-1001')).status).toBe('refunded')
   })
 
   it('throws when document not found', async () => {

@@ -4,6 +4,20 @@ export interface MorningConfig {
   apiKey: string
   apiSecret: string
   baseUrl?: string
+  /**
+   * Full URL of the OAuth token endpoint. Defaults to the one matching `baseUrl`
+   * (production or sandbox), or `/idp/v1/oauth/token` on the same origin for any other host.
+   */
+  authUrl?: string
+  /** Clearing plugin to charge with. Defaults to the business's default payment plugin. */
+  pluginId?: string
+}
+
+export interface MorningTokenResponse {
+  accessToken: string
+  tokenType: string
+  /** Unix timestamp in seconds */
+  expiresAt: number
 }
 
 export interface MorningPaymentFormRequest {
@@ -14,7 +28,7 @@ export interface MorningPaymentFormRequest {
   vatType: number
   amount: number
   maxPayments?: number
-  pluginId: string
+  pluginId?: string
   client: {
     name: string
     emails?: string[]
@@ -41,7 +55,9 @@ export interface MorningPaymentFormRequest {
 }
 
 export interface MorningPaymentFormResponse {
+  success?: boolean
   errorCode: number
+  errorDescription?: string
   url: string
 }
 
@@ -49,9 +65,10 @@ export interface MorningDocument {
   id: string
   description: string
   type: number
-  number: string
+  number: number | string
   documentDate: string
-  creationDate: number
+  creationDate?: number
+  /** 0 open, 1 closed, 2 manually closed, 3 cancelling document, 4 cancelled */
   status: number
   lang: string
   amountDueVat?: number
@@ -63,7 +80,7 @@ export interface MorningDocument {
   amount: number
   currency: string
   currencyRate?: number
-  linkedDocuments: string[]
+  linkedDocuments?: Array<string | { id: string }>
   vatType: number
   income?: Array<{
     catalogNum?: string
@@ -78,7 +95,9 @@ export interface MorningDocument {
     date?: string
     dealType?: number
     cardNum?: string
-    cardType?: string
+    cardType?: number | string
+    /** Payment app, when type is 10: 1 Bit, 2 Pay, 3 PayBox, 5 Google Pay, 6 Apple Pay */
+    appType?: number
     numPayments?: number
     firstPayment?: number
     price: number
@@ -107,6 +126,14 @@ export interface MorningDownloadLinks {
   he: string
   en: string
   origin: string
+}
+
+/** `POST /documents` returns a summary, not the full document */
+export interface MorningCreateDocumentResponse {
+  id: string
+  number: number | string
+  type: number
+  creationDate?: number
 }
 
 export interface MorningCreateDocumentRequest {

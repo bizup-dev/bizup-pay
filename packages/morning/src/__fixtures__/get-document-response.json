@@ -2,10 +2,10 @@
   "id": "d290f1ee-6c54-4b01-90e6-d701748f0851",
   "description": "Order #1234",
   "type": 320,
-  "number": "0042",
+  "number": 42,
   "documentDate": "2026-03-18",
   "creationDate": 1742310000,
-  "status": 0,
+  "status": 1,
   "lang": "he",
   "amountDueVat": 85.47,
   "amountExemptVat": 0,
@@ -34,7 +34,7 @@
       "date": "2026-03-18",
       "dealType": 1,
       "cardNum": "1234",
-      "cardType": "visa",
+      "cardType": 2,
       "numPayments": 1,
       "firstPayment": 100,
       "price": 100,
@@ -50,7 +50,9 @@
     "zip": "6688101",
     "country": "IL",
     "phone": "+972-54-1234567",
-    "emails": ["israel@example.com"]
+    "emails": [
+      "israel@example.com"
+    ]
   },
   "data": {
     "taxAuthorityConfirmationNumber": "12345678",
