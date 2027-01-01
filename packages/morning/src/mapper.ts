@@ -11,6 +11,7 @@ import type {
   TransactionStatus,
 } from '@bizup-pay/core'
 import type {
+  MorningConfig,
   MorningPaymentFormRequest,
   MorningPaymentFormResponse,
   MorningDocument,
@@ -40,6 +41,15 @@ const MORNING_CARD_CODE_MAP: Record<number, CardBrand> = {
   5: 'diners',
 }
 
+const TAX_INVOICE_RECEIPT = 320
+const DONATION_RECEIPT = 405
+// 330 = credit note, 410 = donation cancellation
+const REVERSAL_DOCUMENT_TYPES = [330, 410]
+
+// Document VAT types
+const DOCUMENT_VAT_DEFAULT = 0
+const DOCUMENT_VAT_EXEMPT = 1
+
 // Income row VAT types
 const VAT_INCLUDED = 1
 const VAT_EXEMPT = 2
@@ -56,16 +66,21 @@ const MORNING_CARD_BRAND_MAP: Record<string, CardBrand> = {
 
 export function toMorningPaymentFormRequest(
   params: CreateSessionParams,
-  pluginId?: string,
+  {
+    pluginId,
+    documentType = TAX_INVOICE_RECEIPT,
+    paymentGroup,
+  }: Pick<MorningConfig, 'pluginId' | 'documentType' | 'paymentGroup'> = {},
 ): MorningPaymentFormRequest {
   const request: MorningPaymentFormRequest = {
     description: params.description,
-    type: 320,
+    type: documentType,
     lang: params.language ?? 'he',
     currency: params.currency ?? 'ILS',
-    vatType: 0,
+    vatType: documentType === DONATION_RECEIPT ? DOCUMENT_VAT_EXEMPT : DOCUMENT_VAT_DEFAULT,
     amount: params.amount,
     pluginId,
+    group: paymentGroup,
     client: {
       name: params.customer?.name ?? '',
       emails: params.customer?.email ? [params.customer.email] : undefined,
@@ -77,7 +92,15 @@ export function toMorningPaymentFormRequest(
       phone: params.customer?.phone,
       add: true,
     },
-    income: [
+    successUrl: params.successUrl,
+    failureUrl: params.failureUrl,
+    notifyUrl: params.webhookUrl,
+    custom: params.metadata ? JSON.stringify(params.metadata) : undefined,
+  }
+
+  // Receipts have no income rows
+  if (documentType === TAX_INVOICE_RECEIPT) {
+    request.income = [
       {
         description: params.description,
         quantity: 1,
@@ -86,11 +109,7 @@ export function toMorningPaymentFormRequest(
         // `amount` is what the customer pays, so the row price already includes VAT
         vatType: VAT_INCLUDED,
       },
-    ],
-    successUrl: params.successUrl,
-    failureUrl: params.failureUrl,
-    notifyUrl: params.webhookUrl,
-    custom: params.metadata ? JSON.stringify(params.metadata) : undefined,
+    ]
   }
 
   if (params.installments?.max) {
@@ -177,8 +196,8 @@ export function fromMorningDocument(
 }
 
 function resolveTransactionStatus(doc: MorningDocument): TransactionStatus {
-  // 330 = credit note; status 3 = cancelling document, 4 = cancelled
-  if (doc.type === 330 || doc.status === 3 || doc.status === 4) return 'refunded'
+  // status 3 = cancelling document, 4 = cancelled
+  if (REVERSAL_DOCUMENT_TYPES.includes(doc.type) || doc.status === 3 || doc.status === 4) return 'refunded'
   // Morning only issues the document once the payment succeeds. Open (0) and
   // closed (1, 2) describe its bookkeeping state, not whether the charge went through.
   return 'approved'
@@ -257,7 +276,7 @@ export function toMorningRefundRequest(
         price: refundAmount,
         currency: doc.currency,
         // refundAmount is VAT-inclusive, unless the whole document is VAT-exempt (1)
-        vatType: doc.vatType === 1 ? VAT_EXEMPT : VAT_INCLUDED,
+        vatType: doc.vatType === DOCUMENT_VAT_EXEMPT ? VAT_EXEMPT : VAT_INCLUDED,
       },
     ],
   }

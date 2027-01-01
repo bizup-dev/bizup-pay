@@ -59,6 +59,29 @@ describe('MorningMockServer', () => {
     })
   })
 
+  describe('donation receipts', () => {
+    it('creates the requested document type once paid', async () => {
+      const donations = new MorningProvider({
+        apiKey: 'test-key',
+        apiSecret: 'test-secret',
+        baseUrl: mock.baseUrl,
+        documentType: 405,
+      })
+      await donations.createSession({
+        amount: 180,
+        description: 'Donation',
+        successUrl: 'http://localhost/success',
+        webhookUrl: 'http://localhost/webhook',
+      })
+
+      const tx = await donations.getTransaction(mock.getTransactions()[0].id)
+      expect(tx.morning?.documentType).toBe(405)
+      expect(tx.morning?.vatType).toBe(1)
+      expect(tx.amount).toBe(180)
+      expect(tx.status).toBe('approved')
+    })
+  })
+
   describe('getTransaction', () => {
     it('retrieves a completed transaction by document ID', async () => {
       await provider.createSession({

@@ -163,7 +163,7 @@ examples/checkout-demo/src/
 |---|---|---|---|
 | `createSession` | `POST /payments/form` | `POST /LowProfile/Create` | `POST /paypage/generate_sale` |
 | `getTransaction` | `GET /documents/{id}` | `POST /Transactions/GetTransactionInfoById` | `POST /doc/info` |
-| `refund` | `POST /documents` (credit note) | `POST /Transactions/RefundByTransactionId` | `POST /doc/cancel` + `refund_cc` |
+| `refund` | `POST /documents` (credit note; receipts 400/405/600 are refused) | `POST /Transactions/RefundByTransactionId` | `POST /doc/cancel` + `refund_cc` |
 | `parseWebhook` | Document payload | LowProfile webhook | IPN payload |
 | `documentUrl` | Download links endpoint | `DocumentUrl` in transaction info | `pdf_url` in doc info |
 | Auth | OAuth 2.0 client credentials → Bearer access token (1h, cached) | Per-request body params | SID (cached 19min) |

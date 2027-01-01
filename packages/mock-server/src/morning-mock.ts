@@ -11,7 +11,9 @@ interface PendingSession {
   failureUrl?: string
   notifyUrl: string
   customer?: { name: string; email?: string; phone?: string; taxId?: string }
-  income: Array<{ description: string; quantity: number; price: number; currency: string; vatType: number }>
+  documentType: number
+  vatType: number
+  income?: Array<{ description: string; quantity: number; price: number; currency: string; vatType: number }>
   custom?: string
   createdAt: Date
 }
@@ -101,10 +103,12 @@ export class MorningMockServer implements MockProviderServer {
     // Like the real API: a failed payment creates no document and sends no notification
     if (options?.fail) return null
 
+    const vat = session.vatType === 1 ? 0 : +(session.amount - session.amount / 1.17).toFixed(2)
+
     const doc: MorningDocumentData = {
       id: docId,
       description: session.description,
-      type: 320,
+      type: session.documentType,
       number: this.documentCounter++,
       documentDate: now.toISOString().split('T')[0],
       creationDate: Math.floor(now.getTime() / 1000),
@@ -112,9 +116,9 @@ export class MorningMockServer implements MockProviderServer {
       lang: 'he',
       amount: session.amount,
       currency: session.currency,
-      vatType: 0,
-      amountDueVat: +(session.amount / 1.17).toFixed(2),
-      vat: +(session.amount - session.amount / 1.17).toFixed(2),
+      vatType: session.vatType,
+      amountDueVat: +(session.amount - vat).toFixed(2),
+      vat,
       amountLocal: session.amount,
       linkedDocuments: [],
       income: session.income,
@@ -254,7 +258,9 @@ export class MorningMockServer implements MockProviderServer {
             taxId: body.client.taxId,
           }
         : undefined,
-      income: body.income ?? [],
+      documentType: body.type,
+      vatType: body.vatType,
+      income: body.income,
       custom: body.custom,
       createdAt: new Date(),
     }

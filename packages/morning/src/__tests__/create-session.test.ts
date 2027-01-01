@@ -122,6 +122,46 @@ describe('MorningProvider.createSession', () => {
     expect(body.maxPayments).toBe(12)
   })
 
+  it('issues a donation receipt (405) as VAT-exempt and without income rows', async () => {
+    const httpClient = createMockHttpClient(createSessionResponse)
+    const provider = new MorningProvider(
+      { ...defaultConfig, documentType: 405 },
+      withAuth(httpClient),
+    )
+
+    await provider.createSession(defaultParams)
+
+    const body = JSON.parse(httpClient.mock.calls[0][1].body)
+    expect(body.type).toBe(405)
+    expect(body.vatType).toBe(1)
+    expect(body.amount).toBe(100)
+    expect(body).not.toHaveProperty('income')
+  })
+
+  it.each([400, 600] as const)('issues document type %i without income rows', async (documentType) => {
+    const httpClient = createMockHttpClient(createSessionResponse)
+    const provider = new MorningProvider({ ...defaultConfig, documentType }, withAuth(httpClient))
+
+    await provider.createSession(defaultParams)
+
+    const body = JSON.parse(httpClient.mock.calls[0][1].body)
+    expect(body.type).toBe(documentType)
+    expect(body.vatType).toBe(0)
+    expect(body).not.toHaveProperty('income')
+  })
+
+  it('sends the payment group only when configured', async () => {
+    const httpClient = createMockHttpClient(createSessionResponse)
+    const withGroup = new MorningProvider({ ...defaultConfig, paymentGroup: 100 }, withAuth(httpClient))
+    const withoutGroup = new MorningProvider(defaultConfig, withAuth(httpClient))
+
+    await withGroup.createSession(defaultParams)
+    await withoutGroup.createSession(defaultParams)
+
+    expect(JSON.parse(httpClient.mock.calls[0][1].body).group).toBe(100)
+    expect(JSON.parse(httpClient.mock.calls[1][1].body)).not.toHaveProperty('group')
+  })
+
   it('should default currency to ILS and language to he', async () => {
     const httpClient = createMockHttpClient(createSessionResponse)
     const provider = new MorningProvider(defaultConfig, withAuth(httpClient))

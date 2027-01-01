@@ -37,6 +37,8 @@ export type HttpClient = (
 const TOKEN_PATH = '/idp/v1/oauth/token'
 const TOKEN_EXPIRY_BUFFER_MS = 60_000
 
+const RECEIPT_TYPES = [400, 405, 600]
+
 const AUTH_ORIGINS: Record<string, string> = {
   'api.greeninvoice.co.il': 'https://api.morning.co',
   'sandbox.d.greeninvoice.co.il': 'https://api.sandbox.morning.dev',
@@ -52,7 +54,7 @@ export class MorningProvider implements BizupProvider {
 
   private readonly baseUrl: string
   private readonly authUrl: string
-  private readonly pluginId?: string
+  private readonly formOptions: Pick<MorningConfig, 'pluginId' | 'documentType' | 'paymentGroup'>
   private readonly apiKey: string
   private readonly apiSecret: string
   private readonly httpClient: HttpClient
@@ -74,7 +76,11 @@ export class MorningProvider implements BizupProvider {
     this.apiSecret = config.apiSecret
     this.baseUrl = config.baseUrl ?? 'https://api.greeninvoice.co.il/api/v1'
     this.authUrl = config.authUrl ?? resolveAuthUrl(this.baseUrl)
-    this.pluginId = config.pluginId
+    this.formOptions = {
+      pluginId: config.pluginId,
+      documentType: config.documentType,
+      paymentGroup: config.paymentGroup,
+    }
     this.httpClient = httpClient ?? (globalThis.fetch as unknown as HttpClient)
   }
 
@@ -169,7 +175,7 @@ export class MorningProvider implements BizupProvider {
   }
 
   async createSession(params: CreateSessionParams): Promise<BizupPaymentSession> {
-    const requestBody = toMorningPaymentFormRequest(params, this.pluginId)
+    const requestBody = toMorningPaymentFormRequest(params, this.formOptions)
     const response = await this.request<MorningPaymentFormResponse>(
       'POST',
       '/payments/form',
@@ -207,6 +213,14 @@ export class MorningProvider implements BizupProvider {
       'GET',
       `/documents/${params.transactionId}`,
     )
+
+    if (RECEIPT_TYPES.includes(doc.type)) {
+      throw new BizupPayError(
+        `Morning document type ${doc.type} is a receipt and cannot be refunded with a credit note. Cancel it in Morning.`,
+        'UNSUPPORTED_OPERATION',
+        'morning',
+      )
+    }
 
     const refundBody = toMorningRefundRequest(doc, params.amount)
     const creditNote = await this.request<MorningCreateDocumentResponse>(

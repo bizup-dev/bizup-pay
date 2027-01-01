@@ -91,6 +91,9 @@ const provider = createProvider('cardcom', { terminalNumber: 1000, apiName: '...
 // Morning
 import '@bizup-pay/morning'
 const provider = createProvider('morning', { apiKey: '...', apiSecret: '...' })
+
+// Morning, issuing donation receipts (קבלה על תרומה) instead of tax invoices
+const donations = createProvider('morning', { apiKey: '...', apiSecret: '...', documentType: 405 })
 ```
 
 ### Client SDK (browser)

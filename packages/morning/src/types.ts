@@ -1,5 +1,8 @@
 import type { MorningExtras } from '@bizup-pay/core'
 
+/** Documents Morning can issue for a payment: tax invoice/receipt, receipt, donation receipt, deposit receipt */
+export type MorningPaidDocumentType = 320 | 400 | 405 | 600
+
 export interface MorningConfig {
   apiKey: string
   apiSecret: string
@@ -11,6 +14,13 @@ export interface MorningConfig {
   authUrl?: string
   /** Clearing plugin to charge with. Defaults to the business's default payment plugin. */
   pluginId?: string
+  /** Document issued once the customer pays. Use 405 (קבלה על תרומה) for donations. Defaults to 320. */
+  documentType?: MorningPaidDocumentType
+  /**
+   * Payment method shown on the form: 100 credit card, 110 PayPal, 120 Bit, 150 Google Pay, 160 Apple Pay.
+   * Morning requires it with the Digital Payments (Grow) plugin.
+   */
+  paymentGroup?: number
 }
 
 export interface MorningTokenResponse {
@@ -29,6 +39,7 @@ export interface MorningPaymentFormRequest {
   amount: number
   maxPayments?: number
   pluginId?: string
+  group?: number
   client: {
     name: string
     emails?: string[]
@@ -40,7 +51,7 @@ export interface MorningPaymentFormRequest {
     phone?: string
     add?: boolean
   }
-  income: Array<{
+  income?: Array<{
     catalogNum?: string
     description: string
     quantity: number

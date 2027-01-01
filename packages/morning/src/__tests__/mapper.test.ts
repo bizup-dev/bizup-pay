@@ -18,6 +18,10 @@ describe('fromMorningDocument', () => {
     expect(fromMorningDocument({ ...doc, status }).status).toBe(expected)
   })
 
+  it.each([330, 410])('maps reversal document type %i to refunded', (type) => {
+    expect(fromMorningDocument({ ...doc, type }).status).toBe('refunded')
+  })
+
   it.each([
     [{ type: 3 }, 'credit_card'],
     [{ type: 4 }, 'bank_transfer'],

@@ -112,4 +112,18 @@ describe('MorningProvider.refund', () => {
     expect(body.income[0].price).toBe(50)
     expect(refund.amount).toBe(50)
   })
+
+  it.each([400, 405, 600])('refuses to credit a receipt of type %i', async (type) => {
+    const httpClient = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ ...getDocumentResponse, type }),
+    })
+    const provider = new MorningProvider(defaultConfig, withAuth(httpClient))
+
+    await expect(provider.refund({ transactionId: 'receipt-1' })).rejects.toMatchObject({
+      code: 'UNSUPPORTED_OPERATION',
+    })
+    expect(httpClient.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true)
+  })
 })
